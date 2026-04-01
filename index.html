@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>🐍 Snake Game</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #0f0f1a;
+    color: #e0e0e0;
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+    overflow: hidden;
+  }
+  .container {
+    text-align: center;
+    padding: 20px;
+  }
+  h1 {
+    font-size: 2rem;
+    margin-bottom: 10px;
+    background: linear-gradient(135deg, #00d2ff, #3a7bd5);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  .scores {
+    display: flex;
+    justify-content: center;
+    gap: 30px;
+    margin: 10px 0 15px;
+    font-size: 1rem;
+  }
+  .scores span { color: #3a7bd5; font-weight: bold; }
+  canvas {
+    border: 2px solid #2a2a4a;
+    border-radius: 8px;
+    background: #1a1a2e;
+    display: block;
+    margin: 0 auto;
+    touch-action: none;
+  }
+  .controls {
+    margin-top: 15px;
+    display: flex;
+    justify-content: center;
+    gap: 15px;
+    font-size: 0.85rem;
+    color: #666;
+  }
+  .btn {
+    padding: 10px 30px;
+    font-size: 1rem;
+    border: none;
+    border-radius: 25px;
+    background: linear-gradient(135deg, #00d2ff, #3a7bd5);
+    color: #fff;
+    cursor: pointer;
+    margin-top: 15px;
+    transition: transform 0.2s, box-shadow 0.2s;
+  }
+  .btn:hover { transform: scale(1.05); box-shadow: 0 0 20px rgba(0,210,255,0.4); }
+  .overlay {
+    position: absolute;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0,0,0,0.75);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    border-radius: 8px;
+    gap: 10px;
+  }
+  .overlay h2 { font-size: 1.5rem; color: #ff6b6b; }
+  .overlay p { font-size: 1.1rem; }
+  .game-area { position: relative; display: inline-block; }
+  .mobile-controls {
+    display: none;
+    margin-top: 20px;
+    gap: 5px;
+  }
+  .mobile-controls button {
+    width: 60px; height: 60px;
+    border: 1px solid #3a3a5a;
+    border-radius: 12px;
+    background: #1a1a2e;
+    color: #aaa;
+    font-size: 1.5rem;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  .mobile-controls button:active { background: #2a2a4a; }
+  @media (max-width: 500px) {
+    .mobile-controls { display: grid; grid-template-areas: ". up ." "left . right" ". down ."; grid-template-columns: repeat(3, 60px); justify-content: center; }
+    .mobile-controls .up { grid-area: up; }
+    .mobile-controls .down { grid-area: down; }
+    .mobile-controls .left { grid-area: left; }
+    .mobile-controls .right { grid-area: right; }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>🐍 Snake Game</h1>
+  <div class="scores">
+    <div>スコア: <span id="score">0</span></div>
+    <div>ハイスコア: <span id="hi">0</span></div>
+  </div>
+  <div class="game-area">
+    <canvas id="c"></canvas>
+    <div class="overlay" id="overlay">
+      <h2 id="msg">🐍 Snake Game</h2>
+      <p>矢印キー / WASD で操作</p>
+      <button class="btn" onclick="start()">スタート</button>
+    </div>
+  </div>
+  <div class="mobile-controls">
+    <button class="up" ontouchstart="setDir(0,-1)">▲</button>
+    <button class="left" ontouchstart="setDir(-1,0)">◀</button>
+    <button class="right" ontouchstart="setDir(1,0)">▶</button>
+    <button class="down" ontouchstart="setDir(0,1)">▼</button>
+  </div>
+  <div class="controls">矢印キー / WASD | スペースで一時停止</div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const canvas = $('c'), ctx = canvas.getContext('2d');
+const COLS = 20, ROWS = 20, SZ = 20;
+canvas.width = COLS * SZ; canvas.height = ROWS * SZ;
+
+let snake, dir, nextDir, food, score, hi, running, paused, interval, speed;
+hi = parseInt(localStorage.getItem('snakeHi')) || 0;
+$('hi').textContent = hi;
+
+function init() {
+  snake = [{x:10,y:10},{x:9,y:10},{x:8,y:10}];
+  dir = {x:1,y:0}; nextDir = {x:1,y:0};
+  score = 0; speed = 120; paused = false;
+  $('score').textContent = 0;
+  placeFood();
+}
+
+function placeFood() {
+  do {
+    food = {x: Math.floor(Math.random()*COLS), y: Math.floor(Math.random()*ROWS)};
+  } while (snake.some(s => s.x === food.x && s.y === food.y));
+}
+
+function setDir(x, y) {
+  if (dir.x === -x && dir.y === -y) return;
+  nextDir = {x, y};
+}
+
+function update() {
+  if (paused) return;
+  dir = nextDir;
+  const head = {x: snake[0].x + dir.x, y: snake[0].y + dir.y};
+
+  if (head.x < 0 || head.x >= COLS || head.y < 0 || head.y >= ROWS ||
+      snake.some(s => s.x === head.x && s.y === head.y)) {
+    gameOver(); return;
+  }
+
+  snake.unshift(head);
+  if (head.x === food.x && head.y === food.y) {
+    score += 10;
+    $('score').textContent = score;
+    if (speed > 50) speed -= 3;
+    placeFood();
+    clearInterval(interval);
+    interval = setInterval(update, speed);
+  } else {
+    snake.pop();
+  }
+  draw();
+}
+
+function draw() {
+  ctx.fillStyle = '#1a1a2e';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // grid
+  ctx.strokeStyle = '#22223a';
+  ctx.lineWidth = 0.5;
+  for (let i = 0; i <= COLS; i++) { ctx.beginPath(); ctx.moveTo(i*SZ,0); ctx.lineTo(i*SZ,ROWS*SZ); ctx.stroke(); }
+  for (let i = 0; i <= ROWS; i++) { ctx.beginPath(); ctx.moveTo(0,i*SZ); ctx.lineTo(COLS*SZ,i*SZ); ctx.stroke(); }
+
+  // food
+  ctx.font = `${SZ-2}px serif`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('🍎', food.x*SZ + SZ/2, food.y*SZ + SZ/2 + 1);
+
+  // snake
+  snake.forEach((s, i) => {
+    const alpha = 1 - (i / snake.length) * 0.5;
+    if (i === 0) {
+      ctx.font = `${SZ-2}px serif`;
+      ctx.fillText('🐍', s.x*SZ + SZ/2, s.y*SZ + SZ/2 + 1);
+    } else {
+      ctx.fillStyle = `rgba(0, 210, 255, ${alpha})`;
+      ctx.beginPath();
+      ctx.roundRect(s.x*SZ+2, s.y*SZ+2, SZ-4, SZ-4, 4);
+      ctx.fill();
+    }
+  });
+}
+
+function gameOver() {
+  clearInterval(interval); running = false;
+  if (score > hi) { hi = score; localStorage.setItem('snakeHi', hi); $('hi').textContent = hi; }
+  $('msg').textContent = '💀 Game Over';
+  $('overlay').querySelector('p').textContent = `スコア: ${score}`;
+  $('overlay').querySelector('p').style.display = 'block';
+  $('overlay').querySelector('.btn').textContent = 'もう一度';
+  $('overlay').style.display = 'flex';
+}
+
+function start() {
+  $('overlay').style.display = 'none';
+  init(); draw(); running = true;
+  interval = setInterval(update, speed);
+}
+
+document.addEventListener('keydown', e => {
+  switch(e.key) {
+    case 'ArrowUp': case 'w': case 'W': setDir(0,-1); e.preventDefault(); break;
+    case 'ArrowDown': case 's': case 'S': setDir(0,1); e.preventDefault(); break;
+    case 'ArrowLeft': case 'a': case 'A': setDir(-1,0); e.preventDefault(); break;
+    case 'ArrowRight': case 'd': case 'D': setDir(1,0); e.preventDefault(); break;
+    case ' ': if (running) { paused = !paused; e.preventDefault(); } break;
+  }
+});
+
+let touchStart;
+canvas.addEventListener('touchstart', e => {
+  touchStart = {x: e.touches[0].clientX, y: e.touches[0].clientY};
+  e.preventDefault();
+}, {passive: false});
+canvas.addEventListener('touchend', e => {
+  if (!touchStart) return;
+  const dx = e.changedTouches[0].clientX - touchStart.x;
+  const dy = e.changedTouches[0].clientY - touchStart.y;
+  if (Math.abs(dx) > Math.abs(dy)) setDir(dx > 0 ? 1 : -1, 0);
+  else setDir(0, dy > 0 ? 1 : -1);
+  touchStart = null;
+}, {passive: false});
+
+draw();
+</script>
+</body>
+</html>
